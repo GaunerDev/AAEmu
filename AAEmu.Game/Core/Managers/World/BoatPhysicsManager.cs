@@ -207,6 +207,20 @@ namespace AAEmu.Game.Core.Managers.World
 
         public void BoatPhysicsTick(Slave slave, RigidBody rigidBody)
         {
+            rigidBody.SetActivationState(true);
+
+            var verbose = true;
+            if (verbose)
+            {
+                /*Logger.Debug("RigidBody: " + rigidBody.Position);
+                Logger.Debug("Static: " + rigidBody.IsStatic);*/
+                
+                
+                /*Logger.Debug($"============TICK START {slave.Id}==============");
+                Logger.Debug($"Velocity Vector: {slave.RigidBody.Velocity}");
+                Logger.Debug($"Speed: {slave.RigidBody.Velocity.Length()}");*/
+            }
+            
             var shipModel = ModelManager.Instance.GetShipModel(slave.Template.ModelId);
             if (shipModel == null) return;
 
@@ -217,13 +231,24 @@ namespace AAEmu.Game.Core.Managers.World
 
             if (isOnWater)
             {
-                // Apply buoyancy and drag forces
+// Apply buoyancy and drag forces
                 var buoyancyForce = new JVector(0, submergedDepth * shipModel.Mass * shipModel.WaterDensity * 9.81f, 0);
                 rigidBody.AddForce(buoyancyForce);
+                
+                var dragCoefficient = shipModel.WaterDensity * 0.005f;
+                var engineForce = shipModel.Mass / shipModel.Velocity * 900;
 
-                var dragForce = new JVector(-rigidBody.Velocity.X * shipModel.WaterResistance,
-                    -rigidBody.Velocity.Y * shipModel.WaterResistance,
-                    -rigidBody.Velocity.Z * shipModel.WaterResistance);
+                var dragForce = new JVector(Math.Sign(rigidBody.Velocity.X) * rigidBody.Velocity.X * rigidBody.Velocity.X * dragCoefficient,
+                    Math.Sign(rigidBody.Velocity.Y) * rigidBody.Velocity.Y * rigidBody.Velocity.Y * dragCoefficient,
+                    Math.Sign(rigidBody.Velocity.Z) * rigidBody.Velocity.Z * rigidBody.Velocity.Z * dragCoefficient);
+                dragForce.Negate();
+                dragForce *= engineForce;
+                if (verbose)
+                {
+                    Logger.Debug($"Drag Vector: {dragForce}");
+                    Logger.Debug($"Drag Strength: {dragForce.Length()}");
+                }
+                
                 rigidBody.AddForce(dragForce);
             }
             else if (isOnLand)
@@ -269,8 +294,8 @@ namespace AAEmu.Game.Core.Managers.World
                 // If there is a driver, we update the control
                 // Smooth throttle and steering inputs
                 const float SmoothingFactor = 0.1f;
-                slave.Throttle = (sbyte)(slave.Throttle + (slave.ThrottleRequest - slave.Throttle) * SmoothingFactor);
-                slave.Steering = (sbyte)(slave.Steering + (slave.SteeringRequest - slave.Steering) * SmoothingFactor);
+                slave.Throttle = (sbyte)(slave.Throttle + ((slave.ThrottleRequest - slave.Throttle) * SmoothingFactor));
+                slave.Steering = (sbyte)(slave.Steering + ((slave.SteeringRequest - slave.Steering) * SmoothingFactor));
             }
             else
             {
@@ -340,29 +365,29 @@ namespace AAEmu.Game.Core.Managers.World
         private void ApplyForceAndTorque(Slave slave, RigidBody rigidBody, ShipModel shipModel)
         {
             // Provide minimum speed of 1 when Throttle is used
-            if (slave.Throttle > 0 && slave.Speed < 1f)
+            /*if (slave.Throttle > 0 && slave.Speed < 1f)
                 slave.Speed = 1f;
             if (slave.Throttle < 0 && slave.Speed > -1f)
-                slave.Speed = -1f;
+                slave.Speed = -1f;*/
 
             var throttleFloatVal = slave.Throttle * 0.00787401575f; // sbyte -> float
             var steeringFloatVal = slave.Steering * 0.00787401575f; // sbyte -> float
 
             // Calculate speed
-            slave.Speed += throttleFloatVal * (shipModel.Accel / 10f);
+            //slave.Speed += throttleFloatVal * (shipModel.Accel / 10f);
             // Clamp speed between min and max Velocity
-            slave.Speed = Math.Min(slave.Speed, shipModel.Velocity);
-            slave.Speed = Math.Max(slave.Speed, -shipModel.ReverseVelocity);
+            //slave.Speed = Math.Min(slave.Speed, shipModel.Velocity);
+            //slave.Speed = Math.Max(slave.Speed, -shipModel.ReverseVelocity);
 
             // Calculate rotation speed
             var turnSpeed = slave.TurnSpeed == 0 ? 10f : slave.TurnSpeed;
             slave.RotSpeed += steeringFloatVal * (turnSpeed / 100f) * (shipModel.TurnAccel / 360f);
             // Clamp to Steer Velocity
-            slave.RotSpeed = Math.Min(slave.RotSpeed, shipModel.SteerVel);
-            slave.RotSpeed = Math.Max(slave.RotSpeed, -shipModel.SteerVel);
+            slave.RotSpeed = Math.Min(slave.RotSpeed, shipModel.SteerVel / 60);
+            slave.RotSpeed = Math.Max(slave.RotSpeed, -shipModel.SteerVel / 60);
 
             // Slow down turning if no steering active
-            const float AngularDamping = 0.9f; // Damping of angular velocity
+            const float AngularDamping = 0.95f; // Damping of angular velocity
             if (slave.Steering == 0)
             {
                 slave.RotSpeed *= AngularDamping;
@@ -370,12 +395,12 @@ namespace AAEmu.Game.Core.Managers.World
             slave.RotSpeed = Math.Clamp(slave.RotSpeed, -1f, 1f);
 
             // this needs to be fixed : ships need to apply a static drag, and slowly ship away at the speed instead of doing it like this
-            if (slave.Throttle == 0)
+            /*if (slave.Throttle == 0)
             {
                 slave.Speed -= slave.Speed / (TargetPhysicsTps * 5f);
                 if (Math.Abs(slave.Speed) < 0.01)
                     slave.Speed = 0;
-            }
+            }*/
             // Logger.Debug($"Slave: {slave.Name}, Throttle: {throttleFloatVal:F1} ({slave.ThrottleRequest}), Steering {steeringFloatVal:F1} ({slave.SteeringRequest}), speed: {slave.Speed}, rotSpeed: {slave.RotSpeed}");
 
             // Calculate some stuff for later
@@ -387,19 +412,32 @@ namespace AAEmu.Game.Core.Managers.World
             var rpy = PhysicsUtil.GetYawPitchRollFromMatrix(JMatrix.CreateFromQuaternion(rigidBody.Orientation));
             var slaveRotRad = rpy.Item1 + 90 * (MathF.PI / 180.0f);
 
-            var forceThrottle = slave.Speed * slave.MoveSpeedMul; // Not sure if correct, but it feels correct
+            var engineForce = shipModel.Mass / shipModel.Velocity * 900;
+            
             // Apply directional force
-            rigidBody.AddForce(new JVector(forceThrottle * rigidBody.Mass * MathF.Cos(slaveRotRad), 0.0f, forceThrottle * rigidBody.Mass * MathF.Sin(slaveRotRad)));
+            var accelerationVector = new JVector((throttleFloatVal) * engineForce * MathF.Cos(slaveRotRad),
+                0.0f,
+                (throttleFloatVal) * engineForce * MathF.Sin(slaveRotRad));
+            rigidBody.AddForce(accelerationVector);
 
+            var verbose = true;
+            if (verbose)
+            {
+                Logger.Debug($"Acceleration Vector: {accelerationVector}");
+                Logger.Debug($"Acceleration Amount: {accelerationVector.Length()}");
+                Logger.Debug($"Slave Speed: {slave.Speed}");
+                Logger.Debug($"Slave Velocity: {slave.RigidBody.Velocity.Length()}");
+            }
             var steer = slave.RotSpeed * 60f;
-            // Make sure the steering is reversed when going backwards.
-            if (forceThrottle < 0)
+            if (throttleFloatVal < 0)
                 steer *= -1;
 
-            // Calculate Steering Force based on bounding box
-            var steerForce = -steer * (solidVolume * boxSize.X * boxSize.Y / 172.5f * 2f); // Totally random value, but it feels right
-            //var steerForce = -steer * solidVolume ;
-            rigidBody.AddForce(new JVector(0, steerForce, 0));
+            // Tuning constant: change as needed to get realistic feel
+            float torqueScale = 0.005f;
+            var turnAxis = new JVector(0,1,0); // Or the ship's local up axis if tilted
+
+            // Apply angular impulse (torque)
+            rigidBody.AngularVelocity += turnAxis * -steer * torqueScale;
         }
 
         private void SendUpdatedMovementData(Slave slave, RigidBody rigidBody)

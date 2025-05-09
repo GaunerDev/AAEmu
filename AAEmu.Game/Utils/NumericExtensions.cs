@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Numerics;
-using Jitter.LinearMath;
+using Jitter2.LinearMath;
 
 namespace AAEmu.Game.Utils;
 
