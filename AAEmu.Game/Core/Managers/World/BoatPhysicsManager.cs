@@ -44,23 +44,38 @@ namespace AAEmu.Game.Core.Managers.World
             _buoyancy = new Buoyancy(_physWorld);
             _buoyancy.UseOwnFluidArea(CustomWater);
 
-            // Add terrain shape based on height map
-            if (SimulationWorld.Name != "main_world") { return; }
+            // Only add terrain if we're in the correct world
+            if (SimulationWorld.Name != "main_world") return;
+
             try
             {
-                var hmap = WorldManager.Instance.GetWorld(0).HeightMaps;
-                var heightMaxCoefficient = WorldManager.Instance.GetWorld(0).HeightMaxCoefficient;
-                var dx = hmap.GetLength(0) / 100;
-                var dz = hmap.GetLength(1) / 100;
-                var hmapTerrain = new float[dx, dz];
-                for (var x = 0; x < dx; x++)
-                    for (var y = 0; y < dz; y++)
-                        hmapTerrain[x, y] = (float)(hmap[x, y] / heightMaxCoefficient);
-                _physWorld.AddTerrain(hmapTerrain, 2.0f, 2.0f);
+                var world = WorldManager.Instance.GetWorld(0);
+                var hmap = world.HeightMaps;
+                var heightMaxCoefficient = world.HeightMaxCoefficient;
+
+                // Convert heightmap to normalized float values
+                int dx = hmap.GetLength(0) / 100;
+                int dz = hmap.GetLength(1) / 100;
+                var heightMapFloat = new float[dx, dz];
+
+                for (int x = 0; x < dx; x++)
+                {
+                    for (int z = 0; z < dz; z++)
+                    {
+                        heightMapFloat[x, z] = (float)(hmap[x, z] / heightMaxCoefficient);
+                    }
+                }
+
+                // Add Terrain to physics world
+                float scaleX = 2.0f; // Cell width in world units
+                float scaleZ = 2.0f; // Cell depth in world units
+
+                // Internally adds a static body with Terrain shape
+                _physWorld.AddTerrain(heightMapFloat, scaleX, scaleZ);
             }
             catch (Exception e)
             {
-                Logger.Error(e);
+                Logger.Error("Error initializing terrain: " + e);
             }
 
             Logger.Info("BoatPhysicsManager initialized.");
@@ -208,6 +223,8 @@ namespace AAEmu.Game.Core.Managers.World
         public void BoatPhysicsTick(Slave slave, RigidBody rigidBody)
         {
             rigidBody.SetActivationState(true);
+            rigidBody.Damping = (0, 0);
+            rigidBody.DeactivationTime = TimeSpan.Zero;
 
             var verbose = true;
             if (verbose)
@@ -306,7 +323,7 @@ namespace AAEmu.Game.Core.Managers.World
                 slave.Steering = 0;
             }
 
-            //ApplyCollisions(slave, rigidBody, shipModel);
+            ApplyCollisions(slave, rigidBody, shipModel);
             ApplyForceAndTorque(slave, rigidBody, shipModel);
             SendUpdatedMovementData(slave, rigidBody);
         }
@@ -412,7 +429,7 @@ namespace AAEmu.Game.Core.Managers.World
             var rpy = PhysicsUtil.GetYawPitchRollFromMatrix(JMatrix.CreateFromQuaternion(rigidBody.Orientation));
             var slaveRotRad = rpy.Item1 + 90 * (MathF.PI / 180.0f);
 
-            var engineForce = shipModel.Mass / shipModel.Velocity * 900;
+            var engineForce = shipModel.Mass / shipModel.Velocity * 9000;
             
             // Apply directional force
             var accelerationVector = new JVector((throttleFloatVal) * engineForce * MathF.Cos(slaveRotRad),

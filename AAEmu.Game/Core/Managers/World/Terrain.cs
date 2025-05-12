@@ -71,7 +71,7 @@ public static class Terrain
     {
         for (var i = 0; i < triangleMesh.Indices.Length; i++)
         {
-            yield return new FatTriangleShape(triangleMesh, i);
+            yield return new FatTriangleShape(triangleMesh, i, 0);
         }
     }
 
