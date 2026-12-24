@@ -133,15 +133,34 @@ public class ArcherAttackBehavior : BaseCombatBehavior
         }
     }
 
-    // OnRequestSkillInfo
-    private List<uint> RequestAvailableSkills(ArcherAiParams aiParams, float trgDist)
+    protected override IEnumerable<uint> GetNavigationAttackCandidates(float targetDistance)
     {
+        if (Ai.Param is ArcherAiParams parameters)
+        {
+            return PreviewAvailableSkills(parameters, targetDistance, Phase, out _);
+        }
+
+        return base.GetNavigationAttackCandidates(targetDistance);
+    }
+
+    // Only the actual skill-selection path commits the previewed phase.
+    internal List<uint> RequestAvailableSkills(ArcherAiParams aiParams, float trgDist)
+    {
+        var skills = PreviewAvailableSkills(aiParams, trgDist, Phase, out var nextPhase);
+        Phase = nextPhase;
+        OnUseSkillDone();
+        return skills;
+    }
+
+    private List<uint> PreviewAvailableSkills(ArcherAiParams aiParams, float trgDist, string phase, out string nextPhase)
+    {
+        nextPhase = phase;
         var inMeleeAttackRange = trgDist <= aiParams.MeleeAttackRange;
 
         var baseList = aiParams.CombatSkills;
         var skillList = new List<uint>();
 
-        if (Phase == "usedMeleeSkill")
+        if (nextPhase == "usedMeleeSkill")
         {
             var needMakeAGap = inMeleeAttackRange && MakeAGapCount < aiParams.MaxMakeAGapCount;
             if (needMakeAGap)
@@ -151,16 +170,16 @@ public class ArcherAttackBehavior : BaseCombatBehavior
                 {
                     skillList.AddRange(acs.MakeAGap.Where(skillId => !Ai.Owner.Cooldowns.CheckCooldown(skillId)));
                 }
-                Phase = "tryingMakeAGapSkill";
+                nextPhase = "tryingMakeAGapSkill";
             }
             else
             {
-                Phase = "base";
+                nextPhase = "base";
                 // self:OnRequestSkillInfo(entity);    -- call again with phase change ("base")
-                return RequestAvailableSkills(aiParams, trgDist);
+                return PreviewAvailableSkills(aiParams, trgDist, nextPhase, out nextPhase);
             }
         }
-        else if (Phase == "usedRangedDefSkill")
+        else if (nextPhase == "usedRangedDefSkill")
         {
             //skillList = entity.AI.param.combatSkills.rangedStrong;
             foreach (var acs in baseList)
@@ -178,7 +197,7 @@ public class ArcherAttackBehavior : BaseCombatBehavior
                 {
                     skillList.AddRange(acs.Melee.Where(skillId => !Ai.Owner.Cooldowns.CheckCooldown(skillId)));
                 }
-                Phase = "tryingMeleeSkill";
+                nextPhase = "tryingMeleeSkill";
             }
             else
             {
@@ -187,11 +206,9 @@ public class ArcherAttackBehavior : BaseCombatBehavior
                 {
                     skillList.AddRange(acs.RangedDef.Where(skillId => !Ai.Owner.Cooldowns.CheckCooldown(skillId)));
                 }
-                Phase = "tryingRangedDefSkill";
+                nextPhase = "tryingRangedDefSkill";
             }
         }
-
-        OnUseSkillDone();
 
         return skillList;
     }

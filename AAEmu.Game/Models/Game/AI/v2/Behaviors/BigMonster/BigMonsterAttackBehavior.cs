@@ -82,6 +82,26 @@ public class BigMonsterAttackBehavior : BaseCombatBehavior
         _enter = false;
     }
 
+    protected override IEnumerable<uint> GetNavigationAttackCandidates(float targetDistance)
+    {
+        if (Ai.Param is not BigMonsterAiParams parameters)
+        {
+            return base.GetNavigationAttackCandidates(targetDistance);
+        }
+
+        var skills = RequestAvailableSkills(parameters, targetDistance);
+        if (skills.Count > 0)
+        {
+            return skills.Select(s => s.SkillType);
+        }
+
+        // Match PickSkill: regular combat skills are consulted only when the
+        // parameter list and the base attack are both unavailable.
+        return Ai.Owner.Cooldowns.CheckCooldown((uint)Ai.Owner.Template.BaseSkillId)
+            ? base.GetNavigationAttackCandidates(targetDistance)
+            : Array.Empty<uint>();
+    }
+
     private List<BigMonsterCombatSkill> RequestAvailableSkills(BigMonsterAiParams aiParams, float trgDist)
     {
         var healthRatio = (int)((float)Ai.Owner.Hp / Ai.Owner.MaxHp * 100);
